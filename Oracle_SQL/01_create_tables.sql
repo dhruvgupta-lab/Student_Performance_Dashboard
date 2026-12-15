@@ -1,0 +1,22 @@
+-- Oracle SQL starter schema. Adjust columns if your CSV has different fields.
+CREATE TABLE STUDENT_PERFORMANCE (
+    STUDENT_ID VARCHAR2(30) PRIMARY KEY,
+    AGE NUMBER(3),
+    GENDER VARCHAR2(20),
+    QUIZ1_MARKS NUMBER(6,2),
+    QUIZ2_MARKS NUMBER(6,2),
+    QUIZ3_MARKS NUMBER(6,2),
+    MIDTERM_MARKS NUMBER(6,2),
+    FINAL_MARKS NUMBER(6,2),
+    PREVIOUS_GPA NUMBER(4,2),
+    TOTAL_LECTURES NUMBER(6),
+    LECTURES_ATTENDED NUMBER(6),
+    TOTAL_LAB_SESSIONS NUMBER(6),
+    LABS_ATTENDED NUMBER(6),
+    ATTENDANCE_PERCENTAGE NUMBER(5,2),
+    AVERAGE_MARKS NUMBER(6,2),
+    PERFORMANCE_STATUS VARCHAR2(30)
+);
+
+-- Load the cleaned CSV using Oracle SQL Developer:
+-- Right-click table > Import Data > select Output/cleaned_student_performance.csv.
