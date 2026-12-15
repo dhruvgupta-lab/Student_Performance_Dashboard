@@ -1,18 +1,32 @@
--- Optional PL/SQL procedure: grade bands based on average marks.
-CREATE OR REPLACE PROCEDURE SHOW_GRADE(p_marks IN NUMBER) AS
-    v_grade VARCHAR2(2);
+-- Grade bands are based on average marks: A+ >=90, A >=80, B >=70,
+-- C >=60, D >=40, otherwise F. Null marks remain ungraded.
+CREATE OR REPLACE FUNCTION GET_GRADE(p_marks IN NUMBER)
+RETURN VARCHAR2 IS
 BEGIN
-    IF p_marks >= 90 THEN v_grade := 'A+';
-    ELSIF p_marks >= 80 THEN v_grade := 'A';
-    ELSIF p_marks >= 70 THEN v_grade := 'B';
-    ELSIF p_marks >= 60 THEN v_grade := 'C';
-    ELSIF p_marks >= 40 THEN v_grade := 'D';
-    ELSE v_grade := 'F';
+    IF p_marks IS NULL THEN RETURN NULL;
+    ELSIF p_marks >= 90 THEN RETURN 'A+';
+    ELSIF p_marks >= 80 THEN RETURN 'A';
+    ELSIF p_marks >= 70 THEN RETURN 'B';
+    ELSIF p_marks >= 60 THEN RETURN 'C';
+    ELSIF p_marks >= 40 THEN RETURN 'D';
+    ELSE RETURN 'F';
     END IF;
-    DBMS_OUTPUT.PUT_LINE('Grade: ' || v_grade);
 END;
 /
 
--- Example:
+CREATE OR REPLACE PROCEDURE SHOW_GRADE(p_marks IN NUMBER) AS
+BEGIN
+    DBMS_OUTPUT.PUT_LINE('Grade: ' || NVL(GET_GRADE(p_marks), 'Not Available'));
+END;
+/
+
+-- Example and manual spot-check against the Python grade_handcheck_template.csv
 SET SERVEROUTPUT ON;
 EXEC SHOW_GRADE(82);
+SELECT STUDENT_ID, AVERAGE_MARKS, GRADE AS PYTHON_GRADE,
+       GET_GRADE(AVERAGE_MARKS) AS ORACLE_GRADE,
+       CASE WHEN GRADE = GET_GRADE(AVERAGE_MARKS) THEN 'MATCH' ELSE 'CHECK' END AS GRADE_CHECK
+FROM STUDENT_PERFORMANCE
+WHERE AVERAGE_MARKS IS NOT NULL
+ORDER BY STUDENT_ID
+FETCH FIRST 20 ROWS ONLY;

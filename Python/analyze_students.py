@@ -1,125 +1,70 @@
+"""Prepare the selected student CSV and write reproducible project outputs."""
 from pathlib import Path
-import pandas as pd
-import numpy as np
+
 import matplotlib.pyplot as plt
+import pandas as pd
 import seaborn as sns
+
+from student_data import load_project_csv, prepare_data, public_columns
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA_DIR = ROOT / "Dataset"
 OUT_DIR = ROOT / "Output"
 OUT_DIR.mkdir(exist_ok=True)
 
-# Put your downloaded Kaggle CSV in Dataset and set its name here.
-preferred = DATA_DIR / "student_performance.csv"
-if preferred.exists():
-    input_file = preferred
-else:
-    candidates = [p for p in DATA_DIR.glob("*.csv") if p.name != "demo_student_performance.csv"]
-    input_file = candidates[0] if candidates else DATA_DIR / "demo_student_performance.csv"
+raw, input_name = load_project_csv(DATA_DIR)
+df, quality = prepare_data(raw)
+export_df = public_columns(df)
 
-df = pd.read_csv(input_file)
-df.columns = [c.strip().lower().replace(" ", "_") for c in df.columns]
-print(f"Loaded: {input_file.name}")
-print("Original shape:", df.shape)
-print("Columns:", list(df.columns))
+export_df.to_csv(OUT_DIR / "cleaned_student_performance.csv", index=False)
+export_df.to_excel(OUT_DIR / "cleaned_student_performance.xlsx", index=False)
 
-# Remove exact duplicate rows.
-df = df.drop_duplicates().copy()
-
-def find_col(*names):
-    for name in names:
-        if name in df.columns:
-            return name
-    return None
-
-# Convert known numeric columns safely.
-numeric_candidates = [
-    "age", "quiz1_marks", "quiz2_marks", "quiz3_marks",
-    "total_assignments", "assignments_submitted", "midterm_marks",
-    "final_marks", "previous_gpa", "total_lectures", "lectures_attended",
-    "total_lab_sessions", "labs_attended", "absences", "gpa"
-]
-for col in numeric_candidates:
-    if col in df.columns:
-        df[col] = pd.to_numeric(df[col], errors="coerce")
-
-# Fill missing numeric values with column median; leave completely empty columns as empty.
-for col in df.select_dtypes(include="number").columns:
-    if df[col].notna().any():
-        df[col] = df[col].fillna(df[col].median())
-
-lecture_total = find_col("total_lectures", "lectures_total")
-lecture_attended = find_col("lectures_attended", "attended_lectures")
-lab_total = find_col("total_lab_sessions", "total_labs")
-lab_attended = find_col("labs_attended", "lab_sessions_attended")
-
-if lecture_total and lecture_attended:
-    df["attendance_percentage"] = np.where(
-        df[lecture_total] > 0,
-        df[lecture_attended] / df[lecture_total] * 100,
-        np.nan
-    ).round(2)
-
-if lab_total and lab_attended:
-    df["lab_attendance_percentage"] = np.where(
-        df[lab_total] > 0,
-        df[lab_attended] / df[lab_total] * 100,
-        np.nan
-    ).round(2)
-
-mark_cols = [c for c in ["quiz1_marks", "quiz2_marks", "quiz3_marks", "midterm_marks", "final_marks"] if c in df.columns]
-if mark_cols:
-    df["average_marks"] = df[mark_cols].mean(axis=1).round(2)
-    df["performance_status"] = np.where(df["average_marks"] >= 40, "Pass", "Needs Improvement")
-
-# Add a readable ID only if the source does not provide one.
-if "student_id" not in df.columns:
-    df.insert(0, "student_id", [f"STU{i:03d}" for i in range(1, len(df)+1)])
-
-# Do not publish personal names or emails in the dashboard.
-private_cols = [c for c in ["name", "student_name", "email", "phone", "address"] if c in df.columns]
-if private_cols:
-    df = df.drop(columns=private_cols)
-
-cleaned_file = OUT_DIR / "cleaned_student_performance.csv"
-df.to_csv(cleaned_file, index=False)
-df.to_excel(OUT_DIR / "cleaned_student_performance.xlsx", index=False)
+quality_rows = [{"check": key, "value": value} for key, value in quality.items()]
+quality_rows.extend(
+    {"check": f"missing_values:{col}", "value": int(count)}
+    for col, count in df.isna().sum().items()
+)
+pd.DataFrame(quality_rows).to_csv(OUT_DIR / "data_quality_report.csv", index=False)
 
 summary = {
-    "input_file": input_file.name,
-    "number_of_students": len(df),
-    "number_of_columns": len(df.columns),
-    "duplicate_rows_removed": "See console output before/after shape",
+    "input_file": input_name,
+    "input_rows": quality["input_rows"],
+    "number_of_students_after_deduplication": len(df),
+    "duplicate_rows_removed": quality["duplicate_rows_removed"],
+    "rows_with_missing_marks": quality["rows_with_missing_marks"],
+    "invalid_attendance_rows": quality["invalid_attendance_rows"],
+    "students_in_tied_mark_ranks": quality["students_in_tied_mark_ranks"],
 }
-if "attendance_percentage" in df.columns:
+if "attendance_percentage" in df:
     summary["average_attendance_percentage"] = round(df["attendance_percentage"].mean(), 2)
-    summary["students_below_75_attendance"] = int((df["attendance_percentage"] < 75).sum())
-if "average_marks" in df.columns:
-    summary["class_average_marks"] = round(df["average_marks"].mean(), 2)
+    summary["students_below_75_attendance"] = quality["students_below_75_attendance"]
+if "average_marks" in df:
+    eligible = df["average_marks"].notna()
+    summary["students_with_marks"] = int(eligible.sum())
+    summary["class_average_marks"] = round(df.loc[eligible, "average_marks"].mean(), 2) if eligible.any() else None
+    summary["pass_rate_percentage"] = round((df.loc[eligible, "average_marks"] >= 40).mean() * 100, 2) if eligible.any() else None
     summary["students_needing_improvement"] = int((df["performance_status"] == "Needs Improvement").sum())
-pd.Series(summary).to_csv(OUT_DIR / "project_summary.csv", header=["value"])
-print("\nSummary:")
-for k, v in summary.items():
-    print(f"{k}: {v}")
+pd.Series(summary, name="value").to_csv(OUT_DIR / "project_summary.csv", header=True)
 
-# Charts are generated only when the required columns exist.
+handcheck_cols = [c for c in ["student_id", "average_marks", "grade"] if c in df]
+handcheck = df[handcheck_cols].head(20).rename(columns={"grade": "calculated_grade"})
+handcheck["manually_verified_grade"] = ""
+handcheck["verified_by_reviewer"] = ""
+handcheck.to_csv(OUT_DIR / "grade_handcheck_template.csv", index=False)
+
 sns.set_theme()
-if "attendance_percentage" in df.columns:
-    plt.figure(figsize=(8, 5))
-    sns.histplot(df["attendance_percentage"].dropna(), bins=10, kde=True)
-    plt.title("Student Attendance Percentage")
-    plt.xlabel("Attendance (%)")
-    plt.tight_layout()
-    plt.savefig(OUT_DIR / "attendance_distribution.png", dpi=150)
-    plt.close()
+for col, title, filename, xlabel in [
+    ("attendance_percentage", "Student Attendance Percentage", "attendance_distribution.png", "Attendance (%)"),
+    ("average_marks", "Student Average Marks", "marks_distribution.png", "Average marks"),
+]:
+    if col in df and df[col].notna().any():
+        fig, ax = plt.subplots(figsize=(8, 5))
+        sns.histplot(df[col].dropna(), bins=10, kde=True, ax=ax)
+        ax.set(title=title, xlabel=xlabel)
+        fig.tight_layout()
+        fig.savefig(OUT_DIR / filename, dpi=150)
+        plt.close(fig)
 
-if "average_marks" in df.columns:
-    plt.figure(figsize=(8, 5))
-    sns.histplot(df["average_marks"].dropna(), bins=10, kde=True)
-    plt.title("Student Average Marks")
-    plt.xlabel("Average marks")
-    plt.tight_layout()
-    plt.savefig(OUT_DIR / "marks_distribution.png", dpi=150)
-    plt.close()
-
-print(f"\nDone. Files saved in: {OUT_DIR}")
+print(f"Loaded {input_name}: {quality['input_rows']} input rows, {len(df)} after removing duplicates.")
+print(f"Outputs saved in {OUT_DIR}")
+print(f"Data quality: {OUT_DIR / 'data_quality_report.csv'}")

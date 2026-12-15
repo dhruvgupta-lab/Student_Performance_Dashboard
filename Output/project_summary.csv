@@ -1,0 +1,14 @@
+,value
+input_file,demo_student_performance.csv
+input_rows,30
+number_of_students_after_deduplication,30
+duplicate_rows_removed,0
+rows_with_missing_marks,0
+invalid_attendance_rows,0
+students_in_tied_mark_ranks,0
+average_attendance_percentage,77.83
+students_below_75_attendance,12
+students_with_marks,30
+class_average_marks,74.93
+pass_rate_percentage,100.0
+students_needing_improvement,0

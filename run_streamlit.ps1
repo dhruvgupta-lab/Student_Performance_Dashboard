@@ -1,12 +1,5 @@
-# Run this script from the project root folder in PowerShell.
+# Backward-compatible launcher. The shared project runner prepares the data,
+# then starts Streamlit.
 $ErrorActionPreference = "Stop"
-
-if (-not (Get-Command py -ErrorAction SilentlyContinue)) {
-    Write-Host "Python launcher 'py' was not found. Install Python and add it to PATH." -ForegroundColor Red
-    exit 1
-}
-
-py -m pip install -r Python/requirements.txt
-if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-py -m streamlit run app.py
+$runner = Join-Path $PSScriptRoot "run_project.ps1"
+& $runner
